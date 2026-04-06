@@ -1,0 +1,30 @@
+# Core ML & Fine-tuning
+unsloth
+torch>=2.0.0
+transformers>=4.37.0
+trl>=0.7.0
+peft>=0.7.0
+accelerate>=0.25.0
+bitsandbytes>=0.41.0
+
+# Dataset handling
+datasets>=2.14.0
+jsonlines>=4.0.0
+
+# RAG Pipeline
+langchain>=0.1.0
+langchain-community>=0.0.10
+chromadb>=0.4.22
+sentence-transformers>=2.3.0
+
+# Deployment
+vllm>=0.2.0
+
+# UI
+streamlit>=1.30.0
+streamlit-chat>=0.1.1
+
+# Utilities
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+tiktoken>=0.5.0

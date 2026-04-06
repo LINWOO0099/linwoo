@@ -1,0 +1,144 @@
+# Docker Compose for Custom LLM Assistant
+# Orchestrates training, inference, and UI services
+
+version: '3.8'
+
+services:
+  # vLLM Inference Server
+  inference:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-inference
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+    ports:
+      - "8000:8000"
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - INFERENCE_SERVER_URL=http://localhost:8000
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command: >
+      python3 -m vllm.entrypoints.api_server
+      --model /app/models/custom_model
+      --host 0.0.0.0
+      --port 8000
+    profiles:
+      - serve
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Streamlit UI
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-ui
+    volumes:
+      - ./app.py:/app/app.py
+      - ./utils:/app/utils
+      - ./vectorstore:/app/vectorstore
+    ports:
+      - "8501:8501"
+    environment:
+      - INFERENCE_SERVER_URL=http://inference:8000
+      - STREAMLIT_SERVER_ADDRESS=0.0.0.0
+      - STREAMLIT_SERVER_PORT=8501
+    depends_on:
+      inference:
+        condition: service_healthy
+    profiles:
+      - serve
+    command: streamlit run app.py --server.address=0.0.0.0 --server.port=8501
+
+  # Training Service (one-time run)
+  training:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-training
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - HF_TOKEN=${HF_TOKEN:-}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - train
+    command: >
+      python3 train.py
+      --data_path /app/data/sample_data.jsonl
+      --output_dir /app/models/custom_model
+      --max_steps 600
+
+  # RAG Ingestion Service
+  rag-ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-rag-ingest
+    volumes:
+      - ./docs:/app/docs
+      - ./vectorstore:/app/vectorstore
+    environment:
+      - VECTORSTORE_PATH=/app/vectorstore
+    profiles:
+      - rag
+    command: >
+      python3 utils/rag_pipeline.py
+      --action ingest
+      --path /app/docs
+
+  # Full Stack (all services)
+  fullstack:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-fullstack
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+      - ./docs:/app/docs
+      - ./vectorstore:/app/vectorstore
+      - ./app.py:/app/app.py
+      - ./utils:/app/utils
+    ports:
+      - "8000:8000"
+      - "8501:8501"
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - INFERENCE_SERVER_URL=http://localhost:8000
+      - HF_TOKEN=${HF_TOKEN:-}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - full
+    command: >
+      sh -c "
+        python3 -m vllm.entrypoints.api_server --model /app/models/custom_model --host 0.0.0.0 --port 8000 &
+        sleep 10 &&
+        streamlit run app.py --server.address=0.0.0.0 --server.port=8501
+      "
